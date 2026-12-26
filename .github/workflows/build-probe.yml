@@ -1,0 +1,55 @@
+name: build-probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  counter:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          channel: stable
+          cache: true
+      - name: Flutter version and engine revision
+        run: |
+          flutter --version --suppress-analytics
+          cat "$(dirname "$(dirname "$(command -v flutter)")")/bin/internal/engine.version"
+      - name: Pub get
+        working-directory: counter
+        run: flutter pub get
+      - name: Build x86_64 iOS simulator debug app
+        working-directory: counter
+        run: flutter build ios --simulator --debug --no-codesign
+      - name: Inspect architecture and dependencies
+        working-directory: counter
+        run: |
+          APP=build/ios/iphonesimulator/Runner.app
+          file "$APP/Runner" "$APP/Frameworks/Flutter.framework/Flutter" "$APP/Frameworks/App.framework/App"
+          lipo -info "$APP/Runner"
+          lipo -info "$APP/Frameworks/Flutter.framework/Flutter"
+          lipo -info "$APP/Frameworks/App.framework/App"
+          otool -L "$APP/Runner" > runner-libs.txt
+          otool -L "$APP/Frameworks/Flutter.framework/Flutter" > flutter-libs.txt
+          cat runner-libs.txt
+          find "$APP" -maxdepth 2 -type f -print | sort
+      - name: Checksums
+        working-directory: counter
+        run: |
+          APP=build/ios/iphonesimulator/Runner.app
+          find "$APP" -type f -print0 | sort -z | xargs -0 shasum -a 256 > simulator-app-sha256.txt
+          cat simulator-app-sha256.txt
+      - name: Upload simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: counter-x86_64-simulator-app
+          path: |
+            counter/build/ios/iphonesimulator/Runner.app
+            counter/runner-libs.txt
+            counter/flutter-libs.txt
+            counter/simulator-app-sha256.txt
+          if-no-files-found: error
