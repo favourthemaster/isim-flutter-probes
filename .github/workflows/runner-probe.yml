@@ -1,0 +1,12 @@
+name: runner-probe
+on: workflow_dispatch
+jobs:
+  discover:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-13, macos-15-intel, macos-15, macos-latest, macos-26]
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: true
+    steps:
+      - run: uname -a; sw_vers 2>/dev/null || true
