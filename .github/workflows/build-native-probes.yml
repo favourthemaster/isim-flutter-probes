@@ -1,0 +1,55 @@
+name: build-native-probes
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'bridge/**'
+      - 'screentime/**'
+      - '.github/workflows/build-native-probes.yml'
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [bridge, screentime]
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          channel: stable
+          cache: true
+      - name: Flutter version
+        run: flutter --version --suppress-analytics
+      - name: Pub get
+        working-directory: ${{ matrix.app }}
+        run: flutter pub get
+      - name: Build x86_64 iOS simulator debug app
+        working-directory: ${{ matrix.app }}
+        run: flutter build ios --simulator --debug --no-codesign
+      - name: Package probe
+        working-directory: ${{ matrix.app }}
+        run: |
+          APP=build/ios/iphonesimulator/Runner.app
+          file "$APP/Runner" "$APP/Frameworks/Flutter.framework/Flutter" "$APP/Frameworks/App.framework/App"
+          if [ "${{ matrix.app }}" = "screentime" ]; then
+            cp ios/Runner/Runner.entitlements "$APP/archived-expanded-entitlements.xcent"
+          fi
+          lipo -info "$APP/Runner"
+          otool -L "$APP/Runner" > runner-libs.txt
+          cat runner-libs.txt
+          find "$APP" -maxdepth 2 -type f -print | sort
+          find "$APP" -type f -print0 | sort -z | xargs -0 shasum -a 256 > simulator-app-sha256.txt
+      - name: Upload simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-x86_64-simulator-app
+          path: |
+            ${{ matrix.app }}/build/ios/iphonesimulator/Runner.app
+            ${{ matrix.app }}/runner-libs.txt
+            ${{ matrix.app }}/simulator-app-sha256.txt
+          if-no-files-found: error
